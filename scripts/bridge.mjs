@@ -807,7 +807,7 @@ function cmdCli(args, projectRoot) {
     const out = execFileSync("gemini", cliArgs, {
       cwd: projectRoot,
       encoding: "utf8",
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 10 * 1024 * 1024,
     });
     console.log(out);
