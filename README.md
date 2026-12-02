@@ -78,11 +78,24 @@ node ~/.gemini/config/plugins/gemini-drive-bridge/scripts/bridge.mjs sync --proj
 
 | Skill | CLI Subcommand | Purpose |
 | :--- | :--- | :--- |
-| `bridge-setup` | `setup` / `sync` | Detects Google Drive, creates `.driveignore`, and initializes the stripped Drive mirror. |
-| `bridge-handoff` | `handoff` | Syncs repo, creates `.gemini-bridge/inbox/TASK_*.md`, sets `cloud` lock, and outputs a ready-to-paste Gemini App Tasks prompt. |
+| `bridge-setup` | `setup` / `sync` | Detects Google Drive, creates `.driveignore`, generates `REPO_MAP.md`, and initializes the stripped Drive mirror. |
+| `bridge-handoff` | `handoff` | Syncs repo, creates `.gemini-bridge/inbox/TASK_*.md`, sets `cloud` lock, and requests `NEXT_AGY_PROMPT.md` with strict verification checks. |
 | `bridge-review` | `review` | Exports a git diff (`--adversarial`, `--staged`, `--base <ref>`) for cross-harness review in Gemini App Tasks. |
 | `bridge-apply` | `apply` | Pulls `.gemini-bridge/outbox/`, previews changes, swaps approved files into the repo (`--apply`), cleans Drive outbox, and unlocks. |
+| `bridge-advisor` | `advisor` / `map` | Packs `REPO_MAP.md` + key files into a single self-contained Markdown bundle for **Google AI Studio (`Neon xhigh`)** or **NotebookLM**. |
 | `bridge-status` | `status` | Checks Drive mount, active lock owner, pending inbox/outbox items, and Drive conflict duplicates. |
+
+---
+
+## 3-Tier Quota & Model Strategy
+
+1. **Tier 1 — Antigravity (`Hydrogen Medium` / `Neon Low`):** Daily coding, refactoring, running tests, and applying outbox swaps.
+2. **Tier 2 — Gemini App Tasks (Cloud + Google Drive):** Deep web research, architecture planning, documentation, and cross-harness code review (`bridge-handoff` / `bridge-review`). Uses `.gemini-bridge/REPO_MAP.md` to orient without burning extra tokens.
+3. **Tier 3 — Google AI Studio (`Neon xhigh`) / NotebookLM:** Hard algorithmic or architectural bottlenecks via `bridge-advisor` (single self-contained context bundle, separate daily limit, no weekly cap).
+
+> **Alternatives & Tips from the Community:**
+> - **macOS Gemini Desktop Direct Folder:** When sitting at your Mac, Gemini Desktop Tasks can also select a local folder directly without Drive sync; use Drive Bridge when you want mobile/remote access or `.driveignore` stripping (keeping `.git`/`node_modules` out of SSD sync).
+> - **GitHub Custom MCP (`gemini.google.com`):** If you connect Gemini directly to GitHub via Custom MCP and hit 8-hour disconnects, disable the *"reset token every 8 hours"* option in your GitHub MCP app settings.
 
 ---
 

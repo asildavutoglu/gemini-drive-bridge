@@ -327,6 +327,9 @@ function cmdSync(args, projectRoot) {
   }
 
   if (!args["pull-only"]) {
+    // Generate compact REPO_MAP.md before pushing so Gemini App Tasks saves tokens
+    generateRepoMap(projectRoot, patterns);
+
     // 2. Push stripped local project files to mirror (excluding .gemini-bridge/outbox, reviews, plans)
     const localFiles = walkFiles(projectRoot, patterns, projectRoot);
     const localSet = new Set(localFiles);
@@ -394,13 +397,16 @@ function cmdHandoff(args, projectRoot) {
 ${promptText || "(Describe the research, architecture, documentation, or analysis goal here.)"}
 
 ## Output Rules (Important — Google Drive Cannot Delete Files)
-1. **Do NOT overwrite or attempt to delete existing source files.**
-2. Write analysis, architecture plans, or documentation to:
+1. **Read \`${BRIDGE_DIR}/REPO_MAP.md\` first** to orient yourself without burning extra tokens.
+2. **Do NOT overwrite or attempt to delete existing source files.**
+3. Write analysis, architecture plans, or documentation to:
    \`${BRIDGE_DIR}/plans/${stamp}_${type}_PLAN.md\`
-3. For any proposed **code or file edits**, write each edited file as a **separate complete file** under:
+4. For any proposed **code or file edits**, write each edited file as a **separate complete file** under:
    \`${BRIDGE_DIR}/outbox/<original-relative-path>\`
    *(Example: to edit \`src/app.ts\`, write the updated version to \`${BRIDGE_DIR}/outbox/src/app.ts\`.)*
-4. Local Antigravity will inspect \`${BRIDGE_DIR}/outbox/\`, swap the approved files into the repo, and clean up the outbox.
+5. Write a concise follow-up prompt with strict verification/test checks for local Antigravity to:
+   \`${BRIDGE_DIR}/plans/NEXT_AGY_PROMPT.md\`
+6. Local Antigravity will inspect \`${BRIDGE_DIR}/outbox/\`, swap the approved files into the repo, and clean up the outbox.
 `;
 
   fs.writeFileSync(path.join(projectRoot, briefRel), briefContent);
@@ -485,10 +491,13 @@ ${changedFiles.trim() || "(none)"}
 \`\`\`
 
 ## Output Rules
-1. Write your review findings (severity, file:line, issue, fix) to:
+1. **Read \`${BRIDGE_DIR}/REPO_MAP.md\` first** if you need project-wide context.
+2. Write your review findings (severity, file:line, issue, fix) to:
    \`${BRIDGE_DIR}/reviews/REVIEW_${stamp}_FINDINGS.md\`
-2. If you propose concrete fixes, write each fixed file as a **separate complete file** under:
+3. If you propose concrete fixes, write each fixed file as a **separate complete file** under:
    \`${BRIDGE_DIR}/outbox/<original-relative-path>\`
+4. Write a short verification checklist prompt for local Antigravity to:
+   \`${BRIDGE_DIR}/plans/NEXT_AGY_PROMPT.md\`
 `;
 
   fs.writeFileSync(path.join(projectRoot, reqRel), reqContent);
@@ -626,6 +635,141 @@ function cmdStatus(args, projectRoot) {
   );
 }
 
+function extractSymbols(content, ext) {
+  const symbols = [];
+  const lines = content.split(/\r?\n/);
+  for (const line of lines) {
+    let m;
+    if ([".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx"].includes(ext)) {
+      m = line.match(/^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function|class|const|interface|type)\s+([A-Za-z0-9_$]+)/);
+    } else if (ext === ".py") {
+      m = line.match(/^(?:async\s+)?(?:def|class)\s+([A-Za-z0-9_]+)/);
+    } else if (ext === ".go") {
+      m = line.match(/^(?:func|type)\s+(?:\([^)]+\)\s*)?([A-Za-z0-9_]+)/);
+    } else if (ext === ".rs") {
+      m = line.match(/^(?:pub\s+)?(?:async\s+)?(?:fn|struct|enum|trait)\s+([A-Za-z0-9_]+)/);
+    } else if (ext === ".md") {
+      m = line.match(/^#{1,2}\s+(.+)$/);
+    }
+    if (m && m[1]) {
+      symbols.push(m[1].trim());
+      if (symbols.length >= 12) break;
+    }
+  }
+  return symbols;
+}
+
+function generateRepoMap(projectRoot, patterns) {
+  ensureBridgeDirs(projectRoot);
+  const files = walkFiles(projectRoot, patterns, projectRoot)
+    .filter((rel) => !rel.startsWith(`${BRIDGE_DIR}${path.sep}`))
+    .sort();
+
+  const rows = [];
+  for (const rel of files) {
+    const full = path.join(projectRoot, rel);
+    const stat = fs.statSync(full);
+    if (stat.size > 256 * 1024) {
+      rows.push(`- \`${rel}\` (${Math.round(stat.size / 1024)} KB, large/binary skipped)`);
+      continue;
+    }
+    const content = fs.readFileSync(full, "utf8");
+    const lineCount = content.split(/\r?\n/).length;
+    const ext = path.extname(rel).toLowerCase();
+    const syms = extractSymbols(content, ext);
+    const symStr = syms.length ? ` — ${syms.join(", ")}` : "";
+    rows.push(`- \`${rel}\` (${lineCount}L)${symStr}`);
+  }
+
+  const mapContent = `# Repository Map
+
+- **Generated:** ${new Date().toISOString()}
+- **Files Indexed:** ${files.length}
+
+> Read this map first to locate relevant files before opening full source files.
+
+${rows.join("\n")}
+`;
+  const mapPath = path.join(projectRoot, BRIDGE_DIR, "REPO_MAP.md");
+  fs.writeFileSync(mapPath, mapContent);
+  return { mapPath, fileCount: files.length };
+}
+
+function cmdMap(projectRoot) {
+  const patterns = loadIgnoreRules(projectRoot);
+  const { mapPath, fileCount } = generateRepoMap(projectRoot, patterns);
+  console.log(JSON.stringify({ ok: true, mapPath: path.relative(projectRoot, mapPath), fileCount }, null, 2));
+}
+
+function cmdAdvisor(args, projectRoot) {
+  ensureBridgeDirs(projectRoot);
+  const patterns = loadIgnoreRules(projectRoot);
+  generateRepoMap(projectRoot, patterns);
+
+  const mapText = fs.readFileSync(path.join(projectRoot, BRIDGE_DIR, "REPO_MAP.md"), "utf8");
+  let targetFiles = [];
+  if (args.files) {
+    targetFiles = String(args.files)
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } else {
+    try {
+      const changed = execFileSync("git", ["status", "--porcelain"], { cwd: projectRoot, encoding: "utf8" });
+      targetFiles = changed
+        .split(/\r?\n/)
+        .map((l) => l.slice(3).trim())
+        .filter((f) => f && !f.startsWith(`${BRIDGE_DIR}/`) && fs.existsSync(path.join(projectRoot, f)));
+    } catch {
+      // Not a git repo or no changed files
+    }
+  }
+
+  const sections = [];
+  for (const rel of targetFiles) {
+    const full = path.join(projectRoot, rel);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) continue;
+    const ext = path.extname(rel).slice(1) || "txt";
+    const body = fs.readFileSync(full, "utf8");
+    sections.push(`### \`${rel}\`\n\`\`\`${ext}\n${body}\n\`\`\``);
+  }
+
+  const question = args.question || args.prompt || "(Describe your architectural, algorithmic, or debugging question here.)";
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+  const outRel = args.out || path.join(BRIDGE_DIR, "inbox", `ADVISOR_${stamp}.md`);
+  const outAbs = path.resolve(projectRoot, outRel);
+  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
+
+  const bundle = `# Self-Contained Advisor Context (AI Studio / NotebookLM)
+
+## Problem / Question
+${question}
+
+## ${mapText}
+
+## Included Files (${sections.length})
+${sections.length ? sections.join("\n\n") : "_No specific files attached; refer to the Repository Map above._"}
+
+## Requested Output
+Provide a concrete, step-by-step architectural or algorithmic recommendation, including exact file paths and verification checks to run locally.
+`;
+
+  fs.writeFileSync(outAbs, bundle);
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        advisorBundle: outRel,
+        includedFiles: targetFiles,
+        bytes: Buffer.byteLength(bundle, "utf8"),
+        tip: "Paste this file into Google AI Studio (Neon xhigh) or upload to NotebookLM to use a separate quota tier.",
+      },
+      null,
+      2
+    )
+  );
+}
+
 function cmdUnlock(projectRoot) {
   const cfg = loadConfig(projectRoot);
   clearLock(projectRoot, cfg?.mirrorPath);
@@ -644,6 +788,12 @@ function main() {
     case "sync":
       cmdSync(args, projectRoot);
       break;
+    case "map":
+      cmdMap(projectRoot);
+      break;
+    case "advisor":
+      cmdAdvisor(args, projectRoot);
+      break;
     case "handoff":
       cmdHandoff(args, projectRoot);
       break;
@@ -660,7 +810,7 @@ function main() {
       cmdStatus(args, projectRoot);
       break;
     default:
-      console.error(`Unknown command: ${cmd}. Use: setup | sync | handoff | review | apply | unlock | status`);
+      console.error(`Unknown command: ${cmd}. Use: setup | sync | map | advisor | handoff | review | apply | unlock | status`);
       process.exit(1);
   }
 }
