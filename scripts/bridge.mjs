@@ -770,6 +770,115 @@ Provide a concrete, step-by-step architectural or algorithmic recommendation, in
   );
 }
 
+function ensureGeminiCli() {
+  try {
+    execFileSync("which", ["gemini"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function cmdCli(args, projectRoot) {
+  if (!ensureGeminiCli()) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          error: "gemini CLI not found",
+          fix: "Run `npm install -g @google/gemini-cli` and then run `gemini` once to sign in.",
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+  const prompt = args.prompt || args._.slice(1).join(" ");
+  if (!prompt) {
+    console.error("ERROR: Provide `--prompt \"...\"` for `cli`.");
+    process.exit(1);
+  }
+  const mode = args.mode || "plan";
+  const cliArgs = ["-p", prompt, "--approval-mode", mode, "--skip-trust"];
+  if (args.model) cliArgs.push("-m", String(args.model));
+
+  try {
+    const out = execFileSync("gemini", cliArgs, {
+      cwd: projectRoot,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    console.log(out);
+  } catch (err) {
+    console.error("ERROR running gemini CLI:", err.stderr || err.message);
+    console.error("Tip: If not authenticated yet, run `gemini` once in your terminal to sign in with Google.");
+    process.exit(err.status || 1);
+  }
+}
+
+function cmdCliReview(args, projectRoot) {
+  if (!ensureGeminiCli()) {
+    console.error(
+      JSON.stringify(
+        {
+          ok: false,
+          error: "gemini CLI not found",
+          fix: "Run `npm install -g @google/gemini-cli` and then run `gemini` once to sign in.",
+        },
+        null,
+        2
+      )
+    );
+    process.exit(1);
+  }
+
+  const base = args.base || "HEAD";
+  const adversarial = Boolean(args.adversarial);
+  let diffText = "";
+  try {
+    diffText = args.staged
+      ? execFileSync("git", ["diff", "--cached"], { cwd: projectRoot, encoding: "utf8" })
+      : execFileSync("git", ["diff", base], { cwd: projectRoot, encoding: "utf8" });
+  } catch (err) {
+    console.error("ERROR generating git diff:", err.message);
+    process.exit(1);
+  }
+
+  if (!diffText.trim()) {
+    console.log(JSON.stringify({ ok: true, message: "No git diff to review." }, null, 2));
+    return;
+  }
+
+  const prompt = adversarial
+    ? "Perform an adversarial code review of the git diff provided on stdin. Challenge assumptions, identify edge-case bugs, race conditions, security flaws, and architectural regressions. Cite exact file paths and line numbers."
+    : "Review the git diff provided on stdin for correctness, error handling, edge cases, and maintainability. Cite exact file paths and line numbers.";
+
+  const cliArgs = ["-p", prompt, "--approval-mode", "plan", "--skip-trust"];
+  if (args.model) cliArgs.push("-m", String(args.model));
+
+  try {
+    const out = execFileSync("gemini", cliArgs, {
+      cwd: projectRoot,
+      input: diffText,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "pipe"],
+      maxBuffer: 10 * 1024 * 1024,
+    });
+
+    ensureBridgeDirs(projectRoot);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+    const reviewRel = path.join(BRIDGE_DIR, "reviews", `CLI_REVIEW_${stamp}.md`);
+    fs.writeFileSync(path.join(projectRoot, reviewRel), out);
+    console.log(JSON.stringify({ ok: true, savedTo: reviewRel, review: out }, null, 2));
+  } catch (err) {
+    console.error("ERROR running gemini CLI review:", err.stderr || err.message);
+    console.error("Tip: If not authenticated yet, run `gemini` once in your terminal to sign in with Google.");
+    process.exit(err.status || 1);
+  }
+}
+
 function cmdUnlock(projectRoot) {
   const cfg = loadConfig(projectRoot);
   clearLock(projectRoot, cfg?.mirrorPath);
@@ -794,6 +903,12 @@ function main() {
     case "advisor":
       cmdAdvisor(args, projectRoot);
       break;
+    case "cli":
+      cmdCli(args, projectRoot);
+      break;
+    case "cli-review":
+      cmdCliReview(args, projectRoot);
+      break;
     case "handoff":
       cmdHandoff(args, projectRoot);
       break;
@@ -810,7 +925,7 @@ function main() {
       cmdStatus(args, projectRoot);
       break;
     default:
-      console.error(`Unknown command: ${cmd}. Use: setup | sync | map | advisor | handoff | review | apply | unlock | status`);
+      console.error(`Unknown command: ${cmd}. Use: setup | sync | map | advisor | cli | cli-review | handoff | review | apply | unlock | status`);
       process.exit(1);
   }
 }

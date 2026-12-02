@@ -83,6 +83,7 @@ node ~/.gemini/config/plugins/gemini-drive-bridge/scripts/bridge.mjs sync --proj
 | `bridge-review` | `review` | Exports a git diff (`--adversarial`, `--staged`, `--base <ref>`) for cross-harness review in Gemini App Tasks. |
 | `bridge-apply` | `apply` | Pulls `.gemini-bridge/outbox/`, previews changes, swaps approved files into the repo (`--apply`), cleans Drive outbox, and unlocks. |
 | `bridge-advisor` | `advisor` / `map` | Packs `REPO_MAP.md` + key files into a single self-contained Markdown bundle for **Google AI Studio (`Neon xhigh`)** or **NotebookLM**. |
+| `bridge-cli` | `cli` / `cli-review` | Runs `@google/gemini-cli` (`gemini -p`) directly in the terminal—zero copy-paste, `codex-plugin-cc`-style headless execution & diff review. |
 | `bridge-status` | `status` | Checks Drive mount, active lock owner, pending inbox/outbox items, and Drive conflict duplicates. |
 
 ---
