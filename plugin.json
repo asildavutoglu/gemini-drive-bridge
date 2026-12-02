@@ -1,0 +1,20 @@
+{
+  "name": "gemini-drive-bridge",
+  "displayName": "Gemini Drive Bridge",
+  "version": "1.0.0",
+  "description": "Two-way Google Drive sync and cloud-handoff bridge between local Antigravity and Gemini App Tasks (cross-review, research, planning, and safe outbox file swapping).",
+  "author": {
+    "name": "asildavutoglu",
+    "url": "https://github.com/asildavutoglu"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/asildavutoglu/gemini-drive-bridge"
+  },
+  "homepage": "https://github.com/asildavutoglu/gemini-drive-bridge",
+  "suggestedPrompts": [
+    "Set up Google Drive two-way sync and initialize the cloud bridge for this project",
+    "Prepare a cross-review bundle of my recent changes for Gemini App Tasks",
+    "Check Gemini Drive Bridge status and apply any pending edits from the cloud outbox"
+  ]
+}
